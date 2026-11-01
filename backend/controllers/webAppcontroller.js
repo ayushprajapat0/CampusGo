@@ -291,3 +291,20 @@ export const getAllStopsofARoute = async (req, res) => {
         });
     }
 };
+export const getRouteById = async (req, res) => {
+    try {
+        const { routeId } = req.params;
+
+        const route = await Route.findOne({ routeId }).select("routeId name description stops geometry isActive").lean();
+
+        if (!route) {
+            return res.status(404).json({ success: false, message: "Route not found" });
+        }
+
+        return res.status(200).json({ success: true, data: route });
+    } catch (error) {
+        console.error("Get route by id error:", error);
+
+        return res.status(500).json({ success: false, message: "Failed to fetch route" });
+    }
+};

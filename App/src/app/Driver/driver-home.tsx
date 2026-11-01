@@ -1,4 +1,4 @@
-import { Link } from 'expo-router';
+import { useRouter } from 'expo-router';
 import * as Location from 'expo-location';
 import { useEffect, useRef, useState } from 'react';
 import {
@@ -9,10 +9,17 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { io, Socket } from 'socket.io-client';
 
 import { NavGOLogo } from '@/assets/assets';
 import { apiRequest } from '@/utils/api';
-import { getUser } from '@/utils/authStorage';
+import { getToken, getUser } from '@/utils/authStorage';
+
+// The socket server URL is the base URL without the /api suffix
+const SOCKET_URL = (process.env.EXPO_PUBLIC_API_URL ?? 'http://192.168.31.128:5000').replace(
+  /\/api\/?$/,
+  ''
+);
 
 type DriverProfile = {
   userId: string;
@@ -34,141 +41,218 @@ type AssignmentData = {
 };
 
 export default function DriverHomeScreen() {
+  const router = useRouter();
   const [locationText, setLocationText] = useState('Location not started');
   const [driverName, setDriverName] = useState('Loading...');
   const [driverId, setDriverId] = useState('Loading...');
   const [assignedBus, setAssignedBus] = useState('Unassigned');
   const [assignedRoute, setAssignedRoute] = useState('Unassigned');
   const [isTrackingLocation, setIsTrackingLocation] = useState(false);
+
   const locationSubscriptionRef = useRef<Location.LocationSubscription | null>(null);
-
-  const fetchDriverDetails = async () => {
-    try {
-      const storedUser = await getUser();
-      if (storedUser?.name) {
-        setDriverName(storedUser.name);
-      }
-      if (storedUser?.userId) {
-        setDriverId(storedUser.userId);
-      }
-
-      const driverResponse = await apiRequest<{ success: boolean; data: DriverProfile }>(
-        '/drivers/me'
-      );
-
-      if (driverResponse.success && driverResponse.data) {
-        setDriverName(driverResponse.data.name || storedUser?.name || 'Driver');
-        setDriverId(driverResponse.data.userId || storedUser?.userId || 'N/A');
-      }
-
-      const assignmentResponse = await apiRequest<{
-        success: boolean;
-        data?: AssignmentData;
-      }>('/assignments/my');
-
-      if (assignmentResponse.success && assignmentResponse.data) {
-        const currentBus = assignmentResponse.data.bus;
-        const currentRoute = assignmentResponse.data.route;
-
-        if (currentBus) {
-          const busLabel = currentBus.busNo || currentBus.busId || 'Bus';
-          const regNo = currentBus.registrationNo ? ` (${currentBus.registrationNo})` : '';
-          setAssignedBus(`${busLabel}${regNo}`);
-        } else {
-          setAssignedBus('Unassigned');
-        }
-
-        if (currentRoute) {
-          setAssignedRoute(currentRoute.name || currentRoute.routeId || 'Unassigned');
-        } else {
-          setAssignedRoute('Unassigned');
-        }
-      }
-    } catch (error: unknown) {
-      const message = error instanceof Error ? error.message : 'Failed to fetch driver details';
-      Alert.alert('Error', message);
-    }
-  };
+  const socketRef = useRef<Socket | null>(null);
 
   useEffect(() => {
-    fetchDriverDetails();
+    let isMounted = true;
+
+    const fetchDriverDetails = async () => {
+      try {
+        const storedUser = await getUser();
+        if (!isMounted) return;
+        if (storedUser?.name) setDriverName(storedUser.name);
+        if (storedUser?.userId) setDriverId(storedUser.userId);
+
+        const driverResponse = await apiRequest<{ success: boolean; data: DriverProfile }>(
+          '/drivers/me'
+        );
+        if (!isMounted) return;
+        if (driverResponse.success && driverResponse.data) {
+          setDriverName(driverResponse.data.name || storedUser?.name || 'Driver');
+          setDriverId(driverResponse.data.userId || storedUser?.userId || 'N/A');
+        }
+
+        const assignmentResponse = await apiRequest<{
+          success: boolean;
+          data?: AssignmentData;
+        }>('/assignments/my');
+        if (!isMounted) return;
+
+        if (assignmentResponse.success && assignmentResponse.data) {
+          const currentBus = assignmentResponse.data.bus;
+          const currentRoute = assignmentResponse.data.route;
+
+          if (currentBus) {
+            const busLabel = currentBus.busNo || currentBus.busId || 'Bus';
+            const regNo = currentBus.registrationNo ? ` (${currentBus.registrationNo})` : '';
+            setAssignedBus(`${busLabel}${regNo}`);
+          } else {
+            setAssignedBus('Unassigned');
+          }
+
+          if (currentRoute) {
+            setAssignedRoute(currentRoute.name || currentRoute.routeId || 'Unassigned');
+          } else {
+            setAssignedRoute('Unassigned');
+          }
+        }
+      } catch (error: unknown) {
+        if (!isMounted) return;
+        const message = error instanceof Error ? error.message : 'Failed to fetch driver details';
+        Alert.alert('Error', message);
+      }
+    };
+
+    void fetchDriverDetails();
+
+    return () => {
+      isMounted = false;
+    };
   }, []);
 
+  // Cleanup on unmount
   useEffect(() => {
     return () => {
       if (locationSubscriptionRef.current) {
         locationSubscriptionRef.current.remove();
+        locationSubscriptionRef.current = null;
+      }
+      if (socketRef.current) {
+        socketRef.current.emit('driver:stop_location');
+        socketRef.current.disconnect();
+        socketRef.current = null;
       }
     };
   }, []);
 
-  const handleStopLocation = async () => {
-    if (!locationSubscriptionRef.current) {
-      setIsTrackingLocation(false);
-      setLocationText('Location not started');
-      return;
+  const handleStopTracking = () => {
+    // Stop location watch
+    if (locationSubscriptionRef.current) {
+      locationSubscriptionRef.current.remove();
+      locationSubscriptionRef.current = null;
     }
 
-    try {
-      await locationSubscriptionRef.current.remove();
-      locationSubscriptionRef.current = null;
-      setIsTrackingLocation(false);
-      setLocationText('Location stopped');
-      Alert.alert('Location Stopped', 'Live driver location tracking has been stopped.');
-    } catch (error) {
-      Alert.alert('Stop Location Error', 'Unable to stop tracking. Please try again.');
+    // Disconnect socket and inform server that live sharing stopped
+    if (socketRef.current) {
+      socketRef.current.emit('driver:stop_location');
+      socketRef.current.disconnect();
+      socketRef.current = null;
     }
+
+    setIsTrackingLocation(false);
+    setLocationText('Location stopped');
+    Alert.alert('Tracking Stopped', 'Live location sharing has been stopped.');
   };
 
-  const handleStartLocation = async () => {
+  const handleStartTracking = async () => {
     if (isTrackingLocation) {
-      await handleStopLocation();
+      handleStopTracking();
       return;
     }
 
     try {
+      // 1. Request location permission
       const { status } = await Location.requestForegroundPermissionsAsync();
-
       if (status !== 'granted') {
-        Alert.alert(
-          'Permission denied',
-          'Location permission is required to share your live location.'
-        );
+        Alert.alert('Permission Denied', 'Location permission is required to share your live location.');
         return;
       }
 
+      // 2. Get the auth token (same token used for HTTP requests)
+      const token = await getToken();
+      if (!token) {
+        Alert.alert('Auth Error', 'Please log in again to start tracking.');
+        return;
+      }
+
+      // 3. Connect to Socket.IO with JWT auth
+      const socket = io(SOCKET_URL, {
+        transports: ['websocket'],
+        auth: { token },
+      });
+      socketRef.current = socket;
+
+      // 4. Wait for connection with proper timeout cleanup
+      await new Promise<void>((resolve, reject) => {
+        const timeout = setTimeout(() => {
+          reject(new Error('Socket connection timed out'));
+        }, 8000);
+
+        socket.once('connect', () => {
+          clearTimeout(timeout);
+          resolve();
+        });
+
+        socket.once('connect_error', (err) => {
+          clearTimeout(timeout);
+          reject(err);
+        });
+      });
+
+      // 5. Handle server-side tracking errors
+      socket.on('tracking:error', (err: { message: string }) => {
+        console.warn('Socket tracking error:', err.message);
+        Alert.alert('Tracking Error', err.message);
+      });
+
+      // 6. Get current position to show immediately
       const current = await Location.getCurrentPositionAsync({
         accuracy: Location.Accuracy.High,
       });
 
-      setLocationText(
-        `Lat: ${current.coords.latitude.toFixed(5)}\nLng: ${current.coords.longitude.toFixed(5)}`
-      );
+      const { latitude, longitude } = current.coords;
+      setLocationText(`Lat: ${latitude.toFixed(5)}\nLng: ${longitude.toFixed(5)}`);
       setIsTrackingLocation(true);
 
+      // Emit initial position
+      socket.emit('driver:location', {
+        latitude,
+        longitude,
+        speed: current.coords.speed,
+        heading: current.coords.heading,
+        timestamp: current.timestamp,
+      });
+
+      // 7. Start continuous location watch and emit every update
       const subscription = await Location.watchPositionAsync(
         {
           accuracy: Location.Accuracy.High,
-          timeInterval: 30000,
-          distanceInterval: 10,
+          timeInterval: 5000,   // emit every 5 s
+          distanceInterval: 10, // or every 10 m moved
         },
-        (location) => {
-          const { latitude, longitude } = location.coords;
-          setLocationText(`Lat: ${latitude.toFixed(5)}\nLng: ${longitude.toFixed(5)}`);
+        (loc) => {
+          const { latitude: lat, longitude: lng, speed, heading } = loc.coords;
+          setLocationText(`Lat: ${lat.toFixed(5)}\nLng: ${lng.toFixed(5)}`);
+
+          socket.emit('driver:location', {
+            latitude: lat,
+            longitude: lng,
+            speed,
+            heading,
+            timestamp: loc.timestamp,
+          });
         }
       );
 
       locationSubscriptionRef.current = subscription;
 
       Alert.alert(
-        'Location Captured',
-        `Latitude: ${current.coords.latitude.toFixed(5)}\nLongitude: ${current.coords.longitude.toFixed(5)}`
+        'Tracking Started',
+        `Live location is now being shared.\nLat: ${latitude.toFixed(5)}, Lng: ${longitude.toFixed(5)}`
       );
     } catch (error) {
-      Alert.alert(
-        'Location Error',
-        'Unable to get your current location. Please try again.'
-      );
+      // Clean up on failure
+      if (locationSubscriptionRef.current) {
+        locationSubscriptionRef.current.remove();
+        locationSubscriptionRef.current = null;
+      }
+      if (socketRef.current) {
+        socketRef.current.disconnect();
+        socketRef.current = null;
+      }
+      setIsTrackingLocation(false);
+
+      const message = error instanceof Error ? error.message : 'Unable to start tracking.';
+      Alert.alert('Tracking Error', message);
     }
   };
 
@@ -208,9 +292,17 @@ export default function DriverHomeScreen() {
           </View>
         </View>
 
-        {/* Location */}
+        {/* Live Location */}
         <View style={styles.locationCard}>
           <Text style={styles.sectionTitle}>Live Location</Text>
+
+          {/* Status indicator */}
+          <View style={styles.statusRow}>
+            <View style={[styles.statusDot, isTrackingLocation ? styles.statusDotActive : styles.statusDotInactive]} />
+            <Text style={[styles.statusText, isTrackingLocation ? styles.statusTextActive : styles.statusTextInactive]}>
+              {isTrackingLocation ? 'Broadcasting live location' : 'Not broadcasting'}
+            </Text>
+          </View>
 
           <View style={styles.locationBox}>
             <Text style={styles.locationText}>{locationText}</Text>
@@ -219,23 +311,21 @@ export default function DriverHomeScreen() {
           <Pressable
             style={({ pressed }) => [
               styles.locationButton,
-              pressed && styles.locationButtonPressed,
-              isTrackingLocation && styles.locationButtonActive,
+              pressed ? styles.locationButtonPressed : undefined,
+              isTrackingLocation ? styles.locationButtonActive : undefined,
             ]}
-            onPress={handleStartLocation}
+            onPress={handleStartTracking}
           >
             <Text style={isTrackingLocation ? styles.locationButtonTextActive : styles.locationButtonText}>
-              {isTrackingLocation ? 'Stop Location' : 'Start Location'}
+              {isTrackingLocation ? 'Stop Sharing Location' : 'Start Sharing Location'}
             </Text>
           </Pressable>
         </View>
 
         {/* Back */}
-        <Link href="/" asChild>
-          <Pressable style={styles.backButton}>
-            <Text style={styles.backButtonText}>Back to Home</Text>
-          </Pressable>
-        </Link>
+        <Pressable style={styles.backButton} onPress={() => router.push('/')}>
+          <Text style={styles.backButtonText}>Back to Home</Text>
+        </Pressable>
       </View>
     </SafeAreaView>
   );
@@ -254,14 +344,10 @@ const styles = StyleSheet.create({
     paddingBottom: 20,
   },
 
-  /* Logo */
-
   logoContainer: {
     alignItems: 'center',
     marginBottom: 8,
   },
-
-  /* Page */
 
   pageTitle: {
     fontSize: 22,
@@ -270,8 +356,6 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     marginBottom: 20,
   },
-
-  /* Cards */
 
   card: {
     backgroundColor: '#ffffff',
@@ -294,8 +378,6 @@ const styles = StyleSheet.create({
     color: '#1d68bd',
     marginBottom: 14,
   },
-
-  /* Driver information */
 
   infoRow: {
     flexDirection: 'row',
@@ -321,7 +403,39 @@ const styles = StyleSheet.create({
     textAlign: 'right',
   },
 
-  /* Location */
+  statusRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginBottom: 12,
+  },
+
+  statusDot: {
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+  },
+
+  statusDotActive: {
+    backgroundColor: '#16a34a',
+  },
+
+  statusDotInactive: {
+    backgroundColor: '#94a3b8',
+  },
+
+  statusText: {
+    fontSize: 13,
+    fontWeight: '500',
+  },
+
+  statusTextActive: {
+    color: '#16a34a',
+  },
+
+  statusTextInactive: {
+    color: '#94a3b8',
+  },
 
   locationBox: {
     minHeight: 65,
@@ -337,8 +451,6 @@ const styles = StyleSheet.create({
     lineHeight: 21,
     color: '#000000',
   },
-
-  /* Location button */
 
   locationButton: {
     height: 50,
@@ -369,8 +481,6 @@ const styles = StyleSheet.create({
     fontSize: 16,
     fontWeight: '500',
   },
-
-  /* Back */
 
   backButton: {
     marginTop: 20,

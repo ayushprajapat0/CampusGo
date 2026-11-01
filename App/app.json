@@ -1,21 +1,21 @@
 {
   "expo": {
-    "name": "NavGO",
-    "slug": "NavGO",
+    "name": "CampusGO",
+    "slug": "CampusGO",
     "version": "1.0.0",
     "orientation": "portrait",
-    "icon": "./assets/images/icon.png",
+    "icon": "./assets/BMS_favicon.png",
     "scheme": "app",
     "userInterfaceStyle": "automatic",
     "ios": {
-      "icon": "./assets/NavGO.png"
+      "icon": "./assets/BMS_favicon.png"
     },
     "android": {
       "adaptiveIcon": {
         "backgroundColor": "#E6F4FE",
-        "foregroundImage": "./assets/NavGO.png",
-        "backgroundImage": "./assets/NavGO.png",
-        "monochromeImage": "./assets/NavGO.png"
+        "foregroundImage": "./assets/BMS_favicon.png",
+        "backgroundImage": "./assets/BMS_favicon.png",
+        "monochromeImage": "./assets/BMS_favicon.png"
       },
       "predictiveBackGestureEnabled": false,
       "package": "com.anonymous.NavGO"
