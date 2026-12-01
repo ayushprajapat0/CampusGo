@@ -16,10 +16,9 @@ import { apiRequest } from '@/utils/api';
 import { getToken, getUser } from '@/utils/authStorage';
 
 // The socket server URL is the base URL without the /api suffix
-const SOCKET_URL = (process.env.EXPO_PUBLIC_API_URL ?? 'http://192.168.31.128:5000').replace(
-  /\/api\/?$/,
-  ''
-);
+const SOCKET_URL = (
+  process.env.EXPO_PUBLIC_API_URL || 'https://campus-go-flame.vercel.app/api'
+).replace(/\/api\/?$/, '');
 
 type DriverProfile = {
   userId: string;

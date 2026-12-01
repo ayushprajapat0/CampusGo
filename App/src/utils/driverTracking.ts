@@ -1,7 +1,9 @@
 import * as Location from 'expo-location'
 import { io, Socket } from 'socket.io-client'
 
-const API_URL = process.env.EXPO_APP_API_URL || 'http://YOUR_COMPUTER_IP:5000'
+const API_URL = (
+  process.env.EXPO_PUBLIC_API_URL || 'https://campus-go-flame.vercel.app/api'
+).replace(/\/api\/?$/, '')
 
 let socket: Socket | null = null
 let locationSubscription: Location.LocationSubscription | null = null

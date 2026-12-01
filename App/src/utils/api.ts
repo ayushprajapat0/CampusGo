@@ -1,6 +1,7 @@
 import { getToken } from './authStorage';
 
-export const BASE_URL = process.env.EXPO_PUBLIC_API_URL;
+export const BASE_URL =
+  process.env.EXPO_PUBLIC_API_URL || 'https://campus-go-flame.vercel.app/api';
 type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 
 interface ApiOptions {

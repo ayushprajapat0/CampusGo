@@ -9,7 +9,9 @@ import {
   Poppins_700Bold 
 } from '@expo-google-fonts/poppins';
 
-SplashScreen.preventAutoHideAsync();
+SplashScreen.preventAutoHideAsync().catch(() => {});
+
+export { ErrorBoundary } from 'expo-router';
 
 export default function RootLayout() {
   const colorScheme = useColorScheme();

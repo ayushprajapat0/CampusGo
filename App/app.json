@@ -13,16 +13,14 @@
     "android": {
       "adaptiveIcon": {
         "backgroundColor": "#E6F4FE",
-        "foregroundImage": "./assets/BMS_favicon.png",
-        "backgroundImage": "./assets/BMS_favicon.png",
-        "monochromeImage": "./assets/BMS_favicon.png"
+        "foregroundImage": "./assets/BMS_favicon.png"
       },
       "predictiveBackGestureEnabled": false,
-      "package": "com.anonymous.NavGO"
+      "package": "com.ayushprajapat.CampusGO"
     },
     "web": {
       "output": "single",
-      "favicon": "./assets/NavGO.png"
+      "favicon": "./assets/BMS_favicon.png"
     },
     "plugins": [
       "expo-router",
@@ -30,15 +28,21 @@
         "expo-splash-screen",
         {
           "backgroundColor": "#208AEF",
-          "image": "./assets/NavGO.png",
+          "image": "./assets/BMS_favicon.png",
           "imageWidth": 76
         }
       ],
-      "expo-font"
+      "expo-font",
+      "expo-location",
+      "expo-status-bar"
     ],
     "experiments": {
-      "typedRoutes": true,
-      "reactCompiler": true
+      "typedRoutes": true
+    },
+    "extra": {
+      "eas": {
+        "projectId": "e89d4239-8440-48d8-868e-37382b5741c9"
+      }
     }
   }
 }
